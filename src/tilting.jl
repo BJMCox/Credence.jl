@@ -31,6 +31,7 @@ struct TiltReport{P,M,F,N,D,R}
     optimality::Symbol
 end
 _fit_report(report::TiltReport) = report.fit
+Base.getindex(report::TiltReport, id) = report.fit[id]
 function measure(report::TiltReport)
     result = only(report.fit.results)
     result.measure === nothing && throw(ArgumentError("tilting did not produce a measure"))
@@ -40,13 +41,17 @@ function validate(rng::Union{AbstractRNG,GenContext}, report::TiltReport; kwargs
     validation = validate(rng, report.fit; kwargs...)
     Validation(report, validation.checks, validation.plan, validation.seed)
 end
+function _projection_issue(report::TiltReport)
+    report.feasibility != :feasible && return "projection feasibility remains unresolved"
+    report.optimality in (:analytic, :numerical) ||
+        return "projection optimality remains unresolved"
+    nothing
+end
 function select(report::TiltReport, result_id=(:tilt, 1); role=:accepted, kwargs...)
-    role == :accepted &&
-        report.feasibility != :feasible &&
-        throw(ArgumentError("projection feasibility remains unresolved"))
-    role == :accepted &&
-        !(report.optimality in (:analytic, :numerical)) &&
-        throw(ArgumentError("projection optimality remains unresolved"))
+    if role == :accepted
+        issue = _projection_issue(report)
+        issue === nothing || throw(ArgumentError(issue))
+    end
     _select(report, result_id; role, kwargs...)
 end
 fit_summary(report::TiltReport) = fit_summary(report.fit)

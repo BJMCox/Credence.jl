@@ -48,6 +48,7 @@ validation
 `fit` evaluates each candidate at its declared parameters. The Normal median
 is 0 and satisfies the requirement. The Exponential median is `log(2)` and falls outside
 the interval.
+`candidate_summary(validation)` also returns the beliefs that block each result.
 
 After reviewing these checks, select the Normal result and record the reason:
 

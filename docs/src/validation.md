@@ -47,6 +47,13 @@ derivative-free solver. Configure the RNG for a stochastic solver through its op
 `Evaluate()` evaluates the supplied starts. An optimization algorithm instead retains a
 solution from each start. Subsequent comparisons concern this finite set of results.
 
+After editing a belief with `replace(problem, target => belief)`, pass the earlier
+`FitReport` as `warm_start` to `fit(rng, revised, algorithm; warm_start=report)`.
+Each usable result supplies a starting point for the same candidate and start index.
+Failed fits and changed candidates use their declared starts.
+The [monitor calibration tutorial](@ref monitor-calibration-tutorial) shows the full
+revision and validation workflow.
+
 ## Comparing candidates
 
 `compare(report)` compares absolute, scale-normalized discrepancies separately for each
@@ -129,6 +136,11 @@ validation
 
 Use `fit_summary(report)` or `belief_summary(validation)` to work with the full-precision
 rows in code. Pass `result_id` to `belief_summary` to inspect one result.
+
+`candidate_summary(validation)` gives each result's ID, whether it can be accepted,
+and which beliefs block acceptance. Use `report[(:normal, 1)]` for the fitted result
+and `validation[(:normal, 1), :lower_half]` for its belief check. Use the IDs returned
+by the summaries, including the parameter reference for named marginal results.
 
 Load CairoMakie and call [`priorplot`](@ref) with a fit report or its validation
 to overlay densities on a common interval. The

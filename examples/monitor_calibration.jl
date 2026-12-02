@@ -46,13 +46,25 @@ report = fit(Xoshiro(301), problem, IPNewton(); options...)
 validation = validate(Xoshiro(302), report)
 report
 
-# The staff revise their lag estimate to 11 seconds after reviewing operation
-# at a lower flow rate. Replace that one belief and validate the new fit.
+# Both candidates meet the hard requirements. The staff revise the mean lag
+# to 11 seconds after reviewing operation at a lower flow rate. Replace that
+# belief and use the previous fit to start each candidate.
 
 revised = replace(problem, :lag => Approximate(:mean, Mean(), 11.0; scale=2.0))
-refitted = fit(Xoshiro(303), revised, IPNewton(); options...)
+refitted = fit(Xoshiro(303), revised, IPNewton(); warm_start=report, options...)
 checks = validate(Xoshiro(304), refitted)
 checks
+
+# Inspect the LogNormal lag fit by its result ID. Get the belief's
+# full ID from the revised problem to find its validated mean.
+
+id = (:lognormal_lag, 1)
+lag_mean = revised[:lag, :mean].id
+(
+    parameters=refitted[id].parameters,
+    previous_mean=validation[id, lag_mean].estimate.value,
+    revised_mean=checks[id, lag_mean].estimate.value,
+)
 
 # Compare the initial and revised LogNormal lag densities. The probability checks
 # then show whether the revised candidates still meet all three coverage requirements.
@@ -93,7 +105,7 @@ save("elicitation-output/monitor-coverage.svg", coverage)
 
 choice = select(
     refitted,
-    (:lognormal_lag, 1);
+    id;
     validation=checks,
     rationale="The LogNormal models multiplicative variation in response lag.",
 )

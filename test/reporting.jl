@@ -8,6 +8,7 @@ using Optimization, OptimizationOptimJL
     candidates = (
         Candidate(:normal, p -> asmeasure(Normal(p[1], 1.0)), [0.0]),
         Candidate(Symbol("<failure>"), _ -> error("builder failure"), [0.0]),
+        Candidate(:wide, p -> asmeasure(Normal(p[1], 2.0)), [0.0]),
     )
     problem = Elicitation(beliefs, candidates)
     report = fit(Xoshiro(72), problem)
@@ -45,6 +46,19 @@ using Optimization, OptimizationOptimJL
     )
     selection =
         select(report, (:normal, 1); validation, rationale="Reviewed mean and spread")
+    @test report[(:normal, 1)] === report.results[1]
+    @test validation[(:normal, 1), :spread].estimate.value == 1.0
+    normal, failure, wide = candidate_summary(validation)
+    @test normal.selectable && isempty(normal.blockers)
+    @test !failure.selectable && failure.error === report[(Symbol("<failure>"), 1)].error
+    @test !wide.selectable && only(wide.blockers).belief_id == :spread
+    @test only(wide.blockers).value == 2.0
+    @test_throws "value 2.0" select(
+        report,
+        wide.id;
+        validation,
+        rationale="Review the spread",
+    )
     @test all((problem, report.results[1], selection)) do value
         text = repr(MIME"text/plain"(), value)
         length(text) < 200 && !occursin("var\"", text)

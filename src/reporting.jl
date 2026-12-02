@@ -35,6 +35,54 @@ function belief_summary(validation::Validation; result_id=nothing)
         (belief, check) in zip(report.problem.beliefs, checks)
     ]
 end
+
+"""
+    candidate_summary(validation)
+
+Return one row per fitted result with its `id`, `selectable` flag, belief `blockers`,
+and any fit or projection `error`. `selectable` applies to the `:accepted` role.
+Blockers use the same fields as `belief_summary`.
+"""
+function candidate_summary(validation::Validation)
+    report = _fit_report(validation.report)
+    issue = _projection_issue(validation.report)
+    map(report.results, validation.checks) do result, checks
+        error = result.error
+        blockers = if error === nothing
+            _acceptance_blockers(result, report.problem.beliefs, checks)
+        else
+            ()
+        end
+        if error === nothing && issue !== nothing
+            error = ArgumentError(issue)
+        end
+        (; id=result.id, selectable=error === nothing && isempty(blockers), blockers, error)
+    end
+end
+
+_acceptance_blockers(result, beliefs, checks) = Tuple(
+    _belief_row(result.id, belief, check) for (belief, check) in zip(beliefs, checks) if
+    _blocks_acceptance(result.candidate, check)
+)
+
+function _acceptance_message(id, blockers)
+    sprint() do io
+        print(io, "cannot accept result ", repr(id))
+        compact = IOContext(io, :compact=>true, :limit=>true)
+        for row in blockers
+            print(io, "\n  ", repr(row.belief_id), " (", row.status, "), target ")
+            show(compact, row.target)
+            if row.value !== nothing
+                print(io, ", value ")
+                show(compact, row.value)
+                if !isequal(row.lower, row.upper)
+                    print(io, ", enclosure ")
+                    show(compact, (row.lower, row.upper))
+                end
+            end
+        end
+    end
+end
 _summary_target(belief::Approximate) = belief.target
 _summary_target(belief::Hard) = _bounds(belief.relation)
 function _belief_row(result_id, belief, check)
