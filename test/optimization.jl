@@ -98,3 +98,28 @@ using ForwardDiff
     @test partial_report.results[1].error isa DomainError
     @test mean(partial_report.results[2].measure) ≈ 1.5 atol=1e-5
 end
+
+@testset "Warm starts after revising a belief" begin
+    visits = Float64[]
+    family = p -> begin
+        push!(visits, p[1])
+        p[1] < 0 && throw(DomainError(p[1], "location must be nonnegative"))
+        asmeasure(Normal(p[1], 1.0))
+    end
+    candidate = Candidate(:normal, family, ([-2.0], [2.0]))
+    beliefs = (:x => (Approximate(:mean, Mean(), 1.5; scale=1.0),),)
+    problem = Elicitation(beliefs, (:x => (candidate,),))
+    rng = Xoshiro(43)
+    previous = fit(rng, problem, NelderMead(); g_tol=1e-12)
+    revised = replace(problem, :x => Approximate(:mean, Mean(), 1.7; scale=1.0))
+    empty!(visits)
+    report = fit(rng, revised, NelderMead(); warm_start=previous, g_tol=1e-12)
+    @test visits[1:2] == [-2.0, only(previous.results[2].parameters)]
+    @test mean(report.results[2].measure) ≈ 1.7 atol=1e-5
+
+    replacement = Candidate(:normal, family, ([-2.0], [4.0]))
+    changed = Elicitation(beliefs, (:x => (replacement,),))
+    empty!(visits)
+    fit(rng, changed, NelderMead(); warm_start=previous, maxiters=1)
+    @test visits[1:2] == [-2.0, 4.0]
+end

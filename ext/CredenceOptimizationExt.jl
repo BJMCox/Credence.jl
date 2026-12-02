@@ -7,10 +7,12 @@ using Optimization
 using Random: AbstractRNG
 
 """
-    fit(rng, problem, algorithm; adtype=Optimization.NoAD(), kwargs...)
+    fit(rng, problem, algorithm; adtype=Optimization.NoAD(), warm_start=nothing, kwargs...)
 
 Fit every declared candidate start with an Optimization.jl algorithm.
 Hard beliefs become optimizer constraints, and each result retains solver provenance.
+Pass an earlier `FitReport` as `warm_start` to reuse each usable fitted point for the
+same candidate and start index. Other starts use the candidate's declared values.
 Analytic fits with deterministic algorithms do not consume `rng`. Configure a stochastic algorithm's own
 RNG explicitly through its supported backend options; this adapter forwards `kwargs`.
 """
@@ -20,11 +22,15 @@ function Credence.fit(
     algorithm;
     adtype=Optimization.NoAD(),
     sampling=nothing,
+    warm_start::Union{Nothing,Credence.FitReport}=nothing,
     kwargs...,
 )
     hard = filter(b -> b isa Hard, problem.beliefs)
     seed = sampling === nothing ? nothing : Credence._sampling_seed(rng)
     stream() = seed === nothing ? nothing : Credence._sampling_stream(rng, seed)
+    previous = if warm_start !== nothing
+        Dict(result.id => result for result in warm_start.results if result.error === nothing)
+    end
     results = map(problem.candidates) do candidate
         objective =
             (parameters, _) -> Credence._loss(
@@ -41,7 +47,7 @@ function Credence.fit(
         map(enumerate(candidate.starts)) do (index, start)
             try
                 Credence._validate_candidate(candidate)
-                point = copy(Credence._flatten(start))
+                point = _start_point(candidate, index, start, previous)
                 if isempty(point)
                     return Credence._result(
                         candidate,
@@ -125,6 +131,17 @@ function Credence.fit(
         end
     end
     return Credence.FitReport(problem, Tuple(Iterators.flatten(results)), sampling, seed)
+end
+
+function _start_point(candidate, index, start, previous)
+    if previous !== nothing
+        result = get(previous, Credence._resultid(candidate, index), nothing)
+        if result !== nothing && result.candidate === candidate
+            point = Credence._flatten(result.parameters)
+            all(isfinite, point) && return copy(point)
+        end
+    end
+    copy(Credence._flatten(start))
 end
 
 function Credence.tilt(

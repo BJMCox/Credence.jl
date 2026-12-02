@@ -23,6 +23,16 @@ struct Validation{R,C,P,S}
 end
 Validation(report, checks, plan) = Validation(report, checks, plan, nothing)
 
+"""Return the check for `validation[result_id, belief_id]`. Use the IDs in `belief_summary`."""
+function Base.getindex(validation::Validation, result_id, belief_id)
+    index = _result_index(_fit_report(validation.report), result_id)
+    index === nothing && throw(KeyError(result_id))
+    checks = validation.checks[index]
+    check_index = findfirst(check -> isequal(check.id, belief_id), checks)
+    check_index === nothing && throw(KeyError(belief_id))
+    checks[check_index]
+end
+
 function _check_estimate(belief, estimate)
     estimate === nothing && return Check(belief.id, nothing, :pending, nothing)
     estimate isa EvaluationFailure &&
@@ -144,13 +154,12 @@ function unlock(selection::Selection)
     )
 end
 
-function _acceptable(candidate, checks)
-    local_scope = candidate.scope isa Union{VarName,Joint}
-    all(
-        c -> c.status in (:satisfied, :target) || (local_scope && c.status == :pending),
-        checks,
-    )
-end
+_blocks_acceptance(candidate, check) = !(
+    check.status in (:satisfied, :target) ||
+    (check.status == :pending && candidate.scope isa Union{VarName,Joint})
+)
+_acceptable(candidate, checks) = !any(c -> _blocks_acceptance(candidate, c), checks)
+_projection_issue(::FitReport) = nothing
 
 """
     select(report, result_id; role=:accepted, validation=nothing, rationale)
@@ -164,10 +173,15 @@ function _select(report, result_id; role=:accepted, validation=nothing, rational
     fit = _fit_report(report)
     role in (:reference, :accepted) ||
         throw(ArgumentError("selection role must be :reference or :accepted"))
-    index = findfirst(r -> r.id == result_id, fit.results)
+    index = _result_index(fit, result_id)
     index === nothing && throw(ArgumentError("unknown result ID"))
     result = fit.results[index]
-    result.error === nothing || throw(ArgumentError("cannot select a failed candidate"))
+    result.error === nothing || throw(
+        ArgumentError(
+            "cannot select failed candidate $(repr(result_id))\n" *
+            sprint(showerror, result.error),
+        ),
+    )
     if validation !== nothing
         validation isa Validation ||
             throw(ArgumentError("selection requires a Validation record"))
@@ -176,9 +190,11 @@ function _select(report, result_id; role=:accepted, validation=nothing, rational
     end
     if role == :accepted
         validation isa Validation || throw(ArgumentError("acceptance requires validation"))
-        _acceptable(result.candidate, validation.checks[index]) || throw(
-            ArgumentError("hard requirements remain violated, undefined, or inconclusive"),
-        )
+        checks = validation.checks[index]
+        if !_acceptable(result.candidate, checks)
+            blockers = _acceptance_blockers(result, fit.problem.beliefs, checks)
+            throw(ArgumentError(_acceptance_message(result_id, blockers)))
+        end
     end
     Selection(report, validation, index, role, rationale)
 end

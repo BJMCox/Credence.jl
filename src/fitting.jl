@@ -193,6 +193,16 @@ end
 FitReport(problem, results) = FitReport(problem, results, nothing, nothing)
 _fit_report(report::FitReport) = report
 
+_result_index(report::FitReport, id) =
+    findfirst(result -> isequal(result.id, id), report.results)
+
+"""Return the fitted result with ID `id`. Unknown IDs raise `KeyError`."""
+function Base.getindex(report::FitReport, id)
+    index = _result_index(report, id)
+    index === nothing && throw(KeyError(id))
+    report.results[index]
+end
+
 """
     diagnostics(problem_or_report)
 
